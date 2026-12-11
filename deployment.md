@@ -1,180 +1,359 @@
-# EVENTRA Deployment Guide
+# EVENTRA — Deployment & Production Guide
 
-## 1. Project overview
+## 1. Project Overview
 
-EVENTRA is a client rendered event discovery and booking prototype. It can run with local seed data for demonstrations, or load events, accounts, bookings, saved events, and transactions from a separately deployed backend. Demo payment processing is simulated and must not be used to accept real payments.
+**EVENTRA** is a responsive React single-page application (SPA) for event discovery, category filtering, demo ticket checkout, payment simulation, booking management, and transaction history. It is architected to run standalone using local seed data today (`VITE_ENABLE_SEED_DATA=true`) and connect cleanly to a custom REST backend API in the future (`VITE_ENABLE_SEED_DATA=false`).
 
-## 2. Technology stack and detected versions
+---
 
-- React 19 with React Router 7
-- Vite 6, Tailwind CSS 4 and `@tailwindcss/vite`
-- JavaScript ES modules, Framer Motion 12, Lucide React
-- `package-lock.json` is the npm lockfile. Exact resolved dependency versions are recorded there.
-- Vercel builds the static Vite output in `dist`.
+## 2. Technology Stack and Detected Versions
 
-## 3. System requirements
+| Layer | Package / Tool | Version |
+| :--- | :--- | :--- |
+| UI Framework | `react` / `react-dom` | `19.3.1` (spec `^19.0.0`) |
+| Build Tool | `vite` | `6.4.6` (spec `^6.1.0`) |
+| Vite React Plugin | `@vitejs/plugin-react` | `4.7.0` (spec `^4.3.4`) |
+| Styling | `tailwindcss` / `@tailwindcss/vite` | `4.3.5` (spec `^4.0.0`) |
+| Routing | `react-router-dom` | `7.18.7` (spec `^7.2.0`) |
+| Animations | `framer-motion` | `12.43.0` (spec `^12.0.0`) |
+| Icons | `lucide-react` | `0.475.0` (spec `^0.475.0`) |
+| Language | JavaScript (ES Modules, JSX) | ES2022+ |
+| Package Manager | `npm` with `package-lock.json` | `11.21.3` |
 
-Use a currently supported Node.js LTS release (Node 20 or newer recommended) and npm 10 or newer. Confirm installed versions with `node --version` and `npm --version`.
+---
 
-## 4. Project folder structure
+## 3. System Requirements
+
+- **Node.js**: `>= 20.0.0` (LTS recommended; verified on `v26.15.0`)
+- **npm**: `>= 10.0.0`
+- **Git**: Any recent version (`2.40+`)
+- **Browser**: Modern Chromium, Firefox, Safari, or Edge (WebGL2 supported for hero particles; gracefully degrades when WebGL2 is unavailable)
+
+---
+
+## 4. Project Folder Structure
 
 ```text
-src/
-  animations/       Motion and canvas effects
-  components/       Shared UI and landing page sections
-  config/           Public environment and API endpoint configuration
-  context/          Authentication and event state providers
-  data/             Seed events and static design content
-  pages/            Route page components
-  services/         API client, auth, event and demo payment services
-deployment.md       This deployment guide
-vite.config.js      Vite and Tailwind plugin setup
-vercel.json         SPA route fallback for direct URL access
+event/
+├── .env.example                 # Template environment variables (safe to commit)
+├── .env                         # Local environment variables (git-ignored)
+├── .gitignore                   # Excludes node_modules, dist, .env, logs
+├── index.html                   # SPA entry HTML & Google Fonts
+├── package.json                 # Dependencies, engines, and npm scripts
+├── package-lock.json            # Exact npm dependency lockfile
+├── vercel.json                  # Vercel SPA fallback rewrite rules
+├── vite.config.js               # Vite + Tailwind + manualChunks build config
+├── deployment.md                # Full deployment & backend guide
+├── tests/
+│   └── app.test.js              # Node unit tests (env, API URLs, pricing, errors)
+└── src/
+    ├── App.jsx                  # ErrorBoundary, Suspense lazy routes, 404 route
+    ├── main.jsx                 # React root mount
+    ├── index.css                # Tailwind CSS v4 import & base dark styles
+    ├── animations/              # React Bits & motion components
+    │   ├── BlurText.jsx
+    │   ├── CelebrationCursor.jsx
+    │   ├── CurvedLoop.jsx
+    │   ├── ElectricBorder.jsx
+    │   ├── Particles.jsx
+    │   ├── ScrollExpand.jsx
+    │   ├── ScrollVelocity.jsx
+    │   └── TextLoop.jsx
+    ├── components/              # Shared UI, guards, states, and landing sections
+    │   ├── ApiErrorState.jsx
+    │   ├── BookingModal.jsx
+    │   ├── CategoryFilter.jsx
+    │   ├── DashboardNavbar.jsx
+    │   ├── ErrorBoundary.jsx
+    │   ├── EventCard.jsx
+    │   ├── EventDetails.jsx
+    │   ├── EventGrid.jsx
+    │   ├── EventImage.jsx
+    │   ├── Footer.jsx
+    │   ├── LoadingState.jsx
+    │   ├── Navbar.jsx
+    │   ├── ProtectedRoute.jsx
+    │   ├── SearchBar.jsx
+    │   └── landing/
+    │       ├── CategoryShowcase.jsx
+    │       ├── FeaturedEventsSection.jsx
+    │       └── FinalCtaSection.jsx
+    ├── config/
+    │   ├── env.js               # Safe Vite env parser & seed toggle
+    │   └── api.js               # Centralized API base URL & endpoint paths
+    ├── context/
+    │   ├── AuthContext.jsx      # Auth state + session expiration handling
+    │   └── EventContext.jsx     # Events, saved items, checkout, bookings, txns
+    ├── data/
+    │   └── events.js            # Sample seed event catalog & categories
+    ├── pages/
+    │   ├── LandingPage.jsx
+    │   ├── LoginPage.jsx
+    │   ├── Dashboard.jsx
+    │   ├── CheckoutPage.jsx
+    │   ├── PaymentPage.jsx
+    │   ├── PaymentSuccessPage.jsx
+    │   ├── MyBookings.jsx
+    │   ├── SavedEvents.jsx
+    │   ├── TransactionHistory.jsx
+    │   └── NotFoundPage.jsx
+    └── services/
+        ├── apiClient.js         # Fetch wrapper (timeouts, auth, JSON/FormData, errors)
+        ├── authService.js       # Seed vs live backend auth adapter
+        ├── demoPaymentService.js# Checkout totals & simulated demo payment
+        └── eventService.js      # Seed vs live backend event/booking adapter
 ```
 
-## 5. Install dependencies
+---
 
-From the project directory:
+## 5. Installation Instructions
 
-```bash
-npm ci
-```
+1. Clone or open the project directory:
+   ```bash
+   cd event
+   ```
+2. Install exact locked dependencies:
+   ```bash
+   npm ci
+   ```
+   *(Or use `npm install` during initial local setup.)*
 
-Use `npm install` only when intentionally changing dependencies or when no lockfile exists.
+---
 
-## 6. Local development setup
+## 6. Local Development Setup
 
-Copy `.env.example` to `.env`, then run:
+1. Copy `.env.example` to `.env` if `.env` does not already exist:
+   ```bash
+   cp .env.example .env
+   ```
+   *(On Windows PowerShell: `Copy-Item .env.example .env`)*
+2. Start the Vite development server:
+   ```bash
+   npm run dev
+   ```
+3. Open the local URL shown in the terminal (default `http://localhost:5173`).
 
-```bash
-npm run dev
-```
+---
 
-Open the local URL printed by Vite (normally `http://localhost:5173`). Stop the server with Ctrl+C. `.env` changes require restarting Vite.
+## 7. Environment Variables Explanation
 
-## 7. Environment variables
+All frontend environment variables use Vite's `VITE_` prefix and are embedded at build time. **Never store secret keys, database passwords, or private API tokens in `VITE_*` variables.**
 
-| Variable | Purpose | Example |
-| --- | --- | --- |
-| `VITE_ENABLE_SEED_DATA` | `true` uses local demo data; `false` uses configured API services | `true` |
-| `VITE_API_BASE_URL` | Public backend API base URL, required when seed mode is off | `https://api.example.com/api` |
-| `VITE_API_TIMEOUT_MS` | Browser request timeout in milliseconds | `10000` |
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `VITE_ENABLE_SEED_DATA` | `true` | Enables (`true`) or disables (`false`) local sample seed data mode. |
+| `VITE_API_BASE_URL` | `http://localhost:8000/api` | Base URL for your backend API when seed mode is disabled. |
+| `VITE_API_TIMEOUT_MS` | `10000` | Request timeout in milliseconds before aborting hung API requests. |
 
-Vite exposes `VITE_` variables in the browser bundle. Never put passwords, private API keys, database credentials, or server tokens in these variables. Backend secrets belong on the backend only. `.env` is excluded from git; commit `.env.example` without secret values.
+---
 
-## 8. Seed data enable/disable
+## 8. Seed Data Enable / Disable Instructions
 
-For local demonstrations, set `VITE_ENABLE_SEED_DATA=true`. The event, auth, saved event, booking, and transaction demo state stays in the browser. Demo login is available through the on-page sample-account button.
+EVENTRA supports two cleanly separated operating modes controlled via `VITE_ENABLE_SEED_DATA`:
 
-For backend mode, set `VITE_ENABLE_SEED_DATA=false` and provide `VITE_API_BASE_URL`. No sample event or local booking records are used. Empty API arrays render empty states; request failures show an error state. Existing endpoint paths are centralized in `src/config/api.js` and response mapping is in `src/services/eventService.js`.
+- **Seed Mode (`VITE_ENABLE_SEED_DATA=true`)**:
+  - Loads predefined sample events from `src/data/events.js`.
+  - Uses local browser storage (`localStorage`) for demo login (`demo@eventra.in` / `eventra123`), saved events, checkout drafts, demo bookings, and demo transactions.
+  - Ideal for frontend previews, Vercel static demos, and UI testing without a backend.
+- **Backend API Mode (`VITE_ENABLE_SEED_DATA=false`)**:
+  - Disables all local seed/fake records.
+  - Fetches events, authentication, saved items, bookings, and transactions directly from `VITE_API_BASE_URL` via `src/services/apiClient.js`.
+  - Displays clean empty states when your database has zero rows, and friendly retryable error banners if the backend is offline or misconfigured.
 
-## 9. Configure a future backend
+To switch modes locally, update `.env` and restart `npm run dev` (or update the variable in Vercel and trigger a redeploy).
 
-Implement the configured paths in `src/config/api.js` (`/auth/login`, `/auth/signup`, `/auth/me`, `/events`, `/saved-events`, `/bookings`, `/payments/process`, and `/transactions`). Return JSON arrays or objects with `data`, `events`, `savedIds`, `bookings`, or `transactions` properties as appropriate. Set permissive CORS only for the deployed frontend origin. The frontend sends bearer tokens when present. Define real payment authorization and order confirmation on the backend; the current payment UI only simulates payments in seed mode.
+---
 
-## 10. Production build
+## 9. API Backend Configuration
 
-```bash
-npm ci
-npm run build
-npm run preview
-```
+All endpoint paths live in `src/config/api.js`:
 
-Vite writes production assets to `dist`. The preview command serves that output locally; it is not a production web server.
+- `POST /auth/login`
+- `POST /auth/signup`
+- `POST /auth/logout`
+- `GET /auth/me`
+- `GET /events`
+- `GET /events/:id`
+- `GET /saved-events`
+- `POST /saved-events/:id/toggle`
+- `GET /bookings`
+- `POST /bookings`
+- `DELETE /bookings/:id`
+- `GET /transactions`
 
-## 11. Create a Vercel account
+To adapt to different backend routes, edit only `src/config/api.js`—individual pages and UI components contain zero hardcoded API URLs.
 
-1. Visit [vercel.com](https://vercel.com/) and create or sign in to an account.
-2. Connect the GitHub account that will own the repository.
-3. Verify the project repository is accessible to Vercel.
+---
 
-## 12. Create a GitHub repository
+## 10. Production Build Instructions
 
-Create an empty repository on GitHub. Do not initialize it with a README if this local project already has files. Ensure `.env` remains untracked.
+1. Run unit tests:
+   ```bash
+   npm test
+   ```
+2. Create an optimized production build inside `dist/`:
+   ```bash
+   npm run build
+   ```
+3. Preview the production bundle locally:
+   ```bash
+   npm run preview
+   ```
 
-## 13. Initialize and push with Git
+---
 
-If the directory is not already a repository, run:
+## 11. Vercel Account Setup
+
+1. Go to [https://vercel.com](https://vercel.com) and sign up or log in using your **GitHub** account.
+2. Grant Vercel access to the GitHub repositories you plan to deploy.
+
+---
+
+## 12. GitHub Repository Setup
+
+1. Log in to [https://github.com](https://github.com) and click **New repository**.
+2. Name the repository (for example, `eventra-web`), choose **Public** or **Private**, and leave **Initialize with README** unchecked.
+3. Copy the repository HTTPS URL (e.g. `https://github.com/<your-username>/eventra-web.git`).
+
+---
+
+## 13. Pushing the Project to GitHub
+
+Run these commands inside the `event` project folder:
 
 ```bash
 git init
 git branch -M main
-git add .
-git commit -m "Initial EVENTRA frontend"
-git remote add origin https://github.com/YOUR-USERNAME/YOUR-REPOSITORY.git
-git push -u origin main
+git status
 ```
-
-If a remote or commit already exists, inspect `git remote -v` and `git status` first; do not repeat initialization or overwrite repository history. The `.gitignore` excludes `.env*` local files, `node_modules`, build output, and Vercel metadata.
-
-## 14. Connect GitHub to Vercel
-
-1. In Vercel, choose **Add New → Project**.
-2. Select **Import Git Repository** and authorize the repository if prompted.
-3. Choose the EVENTRA repository and continue.
-
-## 15. Vercel project settings
-
-Vercel should detect Vite. Confirm these settings:
-
-- Framework preset: **Vite**
-- Install command: `npm ci`
-- Build command: `npm run build`
-- Output directory: `dist`
-- Root directory: repository root (the directory containing `package.json`)
-
-`vercel.json` rewrites application paths to `index.html` so React Router pages can be opened directly or refreshed.
-
-## 16. Production environment variables
-
-In **Project → Settings → Environment Variables**, add the `VITE_` values for Production. Seed demonstration deployment uses `VITE_ENABLE_SEED_DATA=true`; backend deployment uses `false` and the HTTPS API URL. Add the same variables to Preview and Development if those environments need them. Redeploy after changing build-time variables.
-
-## 17. Deploy
-
-The initial import starts a deployment. Wait for the Vercel build to finish, then open the assigned `*.vercel.app` domain. A successful build does not mean an unconfigured backend or real payments are available.
-
-## 18. Test the deployed application
-
-Open `/`, `/login`, and `/dashboard` (dashboard redirects to login when signed out). Sign in in seed mode and check `/dashboard`, `/saved`, `/bookings`, `/transactions`, `/checkout`, and `/payment`. Open an unknown path and refresh it to verify the 404 and SPA fallback. In backend mode check API CORS, login, empty responses, and unavailable-backend messaging.
-
-## 19. Custom domain
-
-In **Project → Settings → Domains**, add the domain, follow Vercel's DNS instructions at your registrar, then wait for Vercel to verify DNS and issue TLS. Keep the `vercel.app` domain available for diagnostics.
-
-## 20. Troubleshooting
-
-- **Build fails:** confirm Node version, run `npm ci`, then `npm run build` locally and inspect the Vercel build log.
-- **Nested route returns 404:** confirm `vercel.json` is included and the Vercel project root is correct.
-- **API request fails:** confirm the public API URL, deployed backend availability, HTTPS, expected endpoint paths, and backend CORS allowlist.
-- **Live mode reports missing API URL:** set `VITE_API_BASE_URL` for the Vercel environment and redeploy.
-- **Old environment values appear:** Vite embeds values at build time; update the variable and trigger a new deployment.
-- **Images are unavailable:** event photography references Unsplash URLs and therefore requires network access to Unsplash.
-
-## 21–22. Update and redeploy
-
-Make and review changes locally, then run `npm run build`. Commit and push:
+Verify `.env`, `node_modules/`, and `dist/` are **not** listed as tracked or staged files (`.gitignore` excludes them automatically). Then commit and push:
 
 ```bash
 git add .
-git commit -m "Update frontend functionality"
-git push origin main
+git commit -m "Initial production-ready EVENTRA commit"
+git remote add origin https://github.com/<your-username>/eventra-web.git
+git push -u origin main
 ```
 
-Vercel automatically builds and deploys pushes to the connected production branch. Pushes to other branches create Preview deployments when enabled in Vercel.
+---
 
-## 23. Backend rollout
+## 14. Connecting GitHub with Vercel
 
-Deploy the backend separately, configure its CORS allowlist and API contract, then set `VITE_ENABLE_SEED_DATA=false` and `VITE_API_BASE_URL` in Vercel. Test authentication, event response shapes, save/booking mutations, and payment provider callbacks before using real customer data. The current browser token storage is not equivalent to an httpOnly cookie session; production authentication should be reviewed with the backend design.
+1. In the Vercel Dashboard, click **Add New... → Project**.
+2. Select your `eventra-web` repository from the GitHub import list and click **Import**.
 
-## 24. Rollback
+---
 
-In Vercel **Project → Deployments**, choose a previously successful production deployment and promote/rollback to it. Revert code in Git as well if the bad commit should no longer be the branch head, then push the revert so repository and deployment history agree.
+## 15. Configuring Vercel Project Settings
 
-## 25. Production maintenance checklist
+Vercel automatically detects Vite. Confirm these exact settings:
 
-- Keep Node and dependencies on supported versions; review `npm audit` output before upgrades.
-- Verify production build and main routes after each substantial change.
-- Keep secrets in backend or Vercel server-side variables, never `VITE_` variables.
-- Monitor backend availability, CORS, error rates, and authentication expiry.
-- Use a real payment provider integration on a secured backend before accepting payment.
-- Periodically review accessibility, responsive layouts, third-party image availability, and Vercel deployment logs.
+- **Framework Preset**: `Vite`
+- **Root Directory**: `./` (or `event` if pushed inside a subfolder)
+- **Install Command**: `npm ci` (or `npm install`)
+- **Build Command**: `npm run build`
+- **Output Directory**: `dist`
+- **Node.js Version**: `20.x` (or `22.x` in Project Settings → General → Node.js Version)
+
+---
+
+## 16. Configuring Production Environment Variables
+
+In Vercel **Project Settings → Environment Variables**, add:
+
+- For immediate demo deployment without a backend:
+  - `VITE_ENABLE_SEED_DATA` = `true`
+  - `VITE_API_TIMEOUT_MS` = `10000`
+- When connecting a live backend:
+  - `VITE_ENABLE_SEED_DATA` = `false`
+  - `VITE_API_BASE_URL` = `https://api.yourdomain.com/api`
+  - `VITE_API_TIMEOUT_MS` = `10000`
+
+*(Remember: changing `VITE_*` variables requires redeploying because Vite inlines them at build time.)*
+
+---
+
+## 17. Deploying the Project
+
+1. Click **Deploy** in Vercel.
+2. Wait ~30–60 seconds for `npm run build` to finish.
+3. Once complete, Vercel provides your live production URL (e.g. `https://eventra-web.vercel.app`).
+
+---
+
+## 18. Testing the Deployed Application
+
+After deployment, verify on desktop and mobile:
+
+1. Open `/` — verify hero particles, floating posters, ScrollVelocity marquee, categories, featured events, and footer CurvedLoop load cleanly.
+2. Refresh directly on `/login`, `/dashboard`, `/bookings`, and `/non-existent-route` — verify `vercel.json` serves the SPA cleanly and `/non-existent-route` renders the custom **404 Page Not Found** screen.
+3. Test Login (`demo@eventra.in` / `eventra123` in seed mode), Browse Events, Search/Filter, Event Details → Checkout → Payment → Payment Success → My Bookings → Transaction History.
+4. Check Browser DevTools Console for zero uncaught errors.
+
+---
+
+## 19. Custom Domain Configuration
+
+1. Open **Project Settings → Domains** in Vercel.
+2. Enter your custom domain (e.g. `eventra.yourdomain.com` or `yourdomain.com`) and click **Add**.
+3. Update your DNS provider with the `A` or `CNAME` record displayed by Vercel.
+4. Wait for SSL certificate provisioning (automatic via Let's Encrypt).
+
+---
+
+## 20. Troubleshooting Common Deployment Errors
+
+| Issue | Likely Cause | Fix |
+| :--- | :--- | :--- |
+| **404 on page refresh** (`/dashboard`, `/login`) | Missing SPA rewrite rules | Ensure `vercel.json` is committed at the project root. |
+| **Build fails on Node version** | Older Node image selected | Set Node.js Version to `20.x` or `22.x` in Vercel Project Settings. |
+| **Changes to `.env` don't apply** | Vite reads `VITE_*` only at build time | Update variables in Vercel UI and trigger a **Redeploy**. |
+| **CORS errors in Backend Mode** | Backend missing Vercel origin in CORS allowlist | Allow your `https://*.vercel.app` and custom domain origins in backend CORS headers. |
+| **Blank page / missing assets** | Incorrect `Output Directory` | Confirm Output Directory is `dist` and Build Command is `npm run build`. |
+
+---
+
+## 21. How to Update the Project After Deployment
+
+1. Make and test your edits locally (`npm test` and `npm run build`).
+2. Commit and push to GitHub:
+   ```bash
+   git add .
+   git commit -m "Update frontend functionality"
+   git push origin main
+   ```
+
+---
+
+## 22. How to Redeploy New Changes
+
+- **Automatic Redeploy**: Every push to `main` automatically triggers a Production deployment on Vercel, while pushes to feature branches create isolated **Preview Deployments**.
+- **Manual Redeploy**: In Vercel **Deployments**, open the `•••` menu on any build and click **Redeploy** (use after updating Environment Variables).
+
+---
+
+## 23. How to Configure a Future Backend
+
+1. Deploy your REST API (Node/Express, Django, FastAPI, Go, etc.) with HTTPS and CORS enabled for your Vercel domain.
+2. Update `src/config/api.js` if your route paths differ from the defaults.
+3. In Vercel Environment Variables, set `VITE_ENABLE_SEED_DATA=false` and `VITE_API_BASE_URL=https://your-api-url/api`.
+4. Redeploy on Vercel.
+
+---
+
+## 24. Rollback Instructions
+
+1. In Vercel, open your project's **Deployments** tab.
+2. Locate the last known healthy Production deployment.
+3. Click the `•••` menu → **Promote to Production** (or **Instant Rollback**).
+4. Vercel switches traffic back within seconds without rebuilding.
+
+---
+
+## 25. Production Maintenance Checklist
+
+- [ ] Run `npm audit` monthly and patch moderate/high vulnerabilities.
+- [ ] Run `npm test` and `npm run build` before merging to `main`.
+- [ ] Keep `.env` untracked in `.gitignore` and rotate backend secrets server-side.
+- [ ] Verify Vercel Analytics / Web Vitals and check Console logs after major updates.
+- [ ] Test direct URL refresh and 404 routes after adding new pages to `src/App.jsx`.

@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { SAMPLE_EVENTS } from '../data/events.js';
-import { isSeedDataEnabled } from '../config/env.js';
+import { isSeedDataEnabled } from '../config/env';
+import { useAuth } from './AuthContext';
 import {
   fetchEventsData,
   fetchSavedIdsData,
@@ -9,10 +9,10 @@ import {
   toggleSavedEventRequest,
   cancelBookingRequest,
   createConfirmedOrderRequest,
-} from '../services/eventService.js';
-import { calculateCheckoutTotals } from '../services/demoPaymentService.js';
+} from '../services/eventService';
 
 const EventContext = createContext(null);
+
 const SAVED_KEY = 'eventra_demo_saved_v1';
 const BOOKINGS_KEY = 'eventra_demo_bookings_v1';
 const CHECKOUT_KEY = 'eventra_demo_checkout_v1';
@@ -28,164 +28,263 @@ function readJson(key, fallback) {
   }
 }
 
-function persist(key, value) {
-  try {
-    if (value == null) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Storage may be unavailable in private browsing or restricted environments.
-  }
-}
-
 export function EventProvider({ children }) {
-  const [events, setEvents] = useState(() => isSeedDataEnabled() ? SAMPLE_EVENTS : []);
-  const [savedIds, setSavedIds] = useState(() => isSeedDataEnabled() ? readJson(SAVED_KEY, []) : []);
-  const [bookings, setBookings] = useState(() => isSeedDataEnabled() ? readJson(BOOKINGS_KEY, []) : []);
-  const [checkoutDraft, setCheckoutDraft] = useState(() => isSeedDataEnabled() ? readJson(CHECKOUT_KEY, null) : null);
-  const [transactions, setTransactions] = useState(() => isSeedDataEnabled() ? readJson(TRANSACTIONS_KEY, []) : []);
-  const [lastTransaction, setLastTransaction] = useState(() => isSeedDataEnabled() ? readJson(LAST_TXN_KEY, null) : null);
-  const [loading, setLoading] = useState(!isSeedDataEnabled());
-  const [error, setError] = useState('');
+  const { isAuthenticated } = useAuth();
+  const seedEnabled = isSeedDataEnabled();
 
-  useEffect(() => {
-    if (!isSeedDataEnabled()) {
-      setSavedIds([]); setBookings([]); setTransactions([]); setCheckoutDraft(null); setLastTransaction(null);
-    }
-  }, []);
+  const [events, setEvents] = useState([]);
+  const [savedIds, setSavedIds] = useState(() =>
+    seedEnabled ? readJson(SAVED_KEY, []) : []
+  );
+  const [bookings, setBookings] = useState(() =>
+    seedEnabled ? readJson(BOOKINGS_KEY, []) : []
+  );
+  const [checkoutDraft, setCheckoutDraft] = useState(() =>
+    readJson(CHECKOUT_KEY, null)
+  );
+  const [transactions, setTransactions] = useState(() =>
+    seedEnabled ? readJson(TRANSACTIONS_KEY, []) : []
+  );
+  const [lastTransaction, setLastTransaction] = useState(() =>
+    readJson(LAST_TXN_KEY, null)
+  );
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  const loadData = useCallback(async () => {
-    if (isSeedDataEnabled()) {
-      setEvents(SAMPLE_EVENTS);
-      setSavedIds(readJson(SAVED_KEY, []));
-      setBookings(readJson(BOOKINGS_KEY, []));
-      setTransactions(readJson(TRANSACTIONS_KEY, []));
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+
+    const eventsRes = await fetchEventsData();
+    if (!eventsRes.ok) {
+      setEvents([]);
+      setError(eventsRes.error || 'Failed to load events from backend.');
       setLoading(false);
-      setError('');
       return;
     }
-    setLoading(true);
-    const [eventResult, savedResult, bookingResult, transactionResult] = await Promise.all([
-      fetchEventsData(), fetchSavedIdsData(), fetchBookingsData(), fetchTransactionsData(),
-    ]);
-    setEvents(eventResult.data || []);
-    setSavedIds(savedResult.data || []);
-    setBookings(bookingResult.data || []);
-    setTransactions(transactionResult.data || []);
-    const eventFailure = !eventResult.ok;
-    setError(eventFailure ? eventResult.error : '');
-    setLoading(false);
-  }, []);
+    setEvents(eventsRes.data);
 
-  useEffect(() => { loadData(); }, [loadData]);
-  useEffect(() => { if (isSeedDataEnabled()) persist(SAVED_KEY, savedIds); }, [savedIds]);
-  useEffect(() => { if (isSeedDataEnabled()) persist(BOOKINGS_KEY, bookings); }, [bookings]);
-  useEffect(() => { if (isSeedDataEnabled()) persist(CHECKOUT_KEY, checkoutDraft); }, [checkoutDraft]);
-  useEffect(() => { if (isSeedDataEnabled()) persist(TRANSACTIONS_KEY, transactions); }, [transactions]);
-  useEffect(() => { if (isSeedDataEnabled()) persist(LAST_TXN_KEY, lastTransaction); }, [lastTransaction]);
+    if (seedEnabled || isAuthenticated) {
+      const [savedRes, bookingsRes, txnsRes] = await Promise.all([
+        fetchSavedIdsData(),
+        fetchBookingsData(),
+        fetchTransactionsData(),
+      ]);
 
-  const toggleSave = useCallback(async (eventId) => {
-    if (isSeedDataEnabled()) {
-      setSavedIds((prev) => prev.includes(eventId) ? prev.filter((id) => id !== eventId) : [...prev, eventId]);
-      return { ok: true };
+      if (savedRes.ok) setSavedIds(savedRes.data);
+      if (bookingsRes.ok) setBookings(bookingsRes.data);
+      if (txnsRes.ok) setTransactions(txnsRes.data);
+
+      const firstError = savedRes.error || bookingsRes.error || txnsRes.error;
+      if (firstError && !seedEnabled) {
+        setError(firstError);
+      }
     }
-    const result = await toggleSavedEventRequest(eventId, savedIds);
-    if (result.ok) setSavedIds(result.data);
-    else setError(result.error || 'Unable to update saved events.');
-    return result;
-  }, [savedIds]);
+
+    setLoading(false);
+  }, [seedEnabled, isAuthenticated]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    const handleUnauthorized = () => { setError('Your session expired. Please sign in again.'); };
-    window.addEventListener('eventra:unauthorized', handleUnauthorized);
-    return () => window.removeEventListener('eventra:unauthorized', handleUnauthorized);
-  }, []);
+    refresh();
+  }, [refresh]);
 
-  const isSaved = useCallback((eventId) => savedIds.includes(eventId), [savedIds]);
-  const startCheckout = useCallback(({ event, tier, quantity = 1, attendeeName = '', attendeeEmail = '', upgradeBookingId = null }) => {
-    const selectedTier = tier ?? event.ticketTiers?.[0] ?? { id: 'standard', name: 'Standard Pass', price: event.price };
-    const draft = { eventId: event.id, tierId: selectedTier.id, tierName: selectedTier.name, tierPerk: selectedTier.perk || '', unitPrice: selectedTier.price ?? event.price, quantity: Math.max(1, quantity), attendeeName, attendeeEmail, upgradeBookingId, updatedAt: Date.now() };
-    setCheckoutDraft(draft);
-    return draft;
-  }, []);
-  const updateCheckoutDraft = useCallback((patch) => setCheckoutDraft((prev) => prev ? { ...prev, ...patch, updatedAt: Date.now() } : prev), []);
-  const clearCheckoutDraft = useCallback(() => setCheckoutDraft(null), []);
+  useEffect(() => {
+    if (!seedEnabled) return;
+    try {
+      localStorage.setItem(SAVED_KEY, JSON.stringify(savedIds));
+    } catch {
+      // Ignore storage failures
+    }
+  }, [savedIds, seedEnabled]);
 
-  const createBooking = useCallback(({ event, tier, quantity, attendeeName, attendeeEmail }) => {
-    if (!isSeedDataEnabled()) return null;
-    const unitPrice = tier?.price ?? event.price;
-    const booking = {
-      id: `bk-${Date.now()}`, reference: `EVT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
-      eventId: event.id, eventTitle: event.title, eventImage: event.image, eventCategory: event.category,
-      eventDate: event.dateLabel, eventTime: event.timeLabel, venue: `${event.venue}, ${event.city}`,
-      tierName: tier?.name ?? 'Standard Pass', unitPrice, quantity, totalAmount: unitPrice * quantity,
-      attendeeName, attendeeEmail, status: 'Confirmed (Demo)', bookedAt: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
-    };
-    setBookings((prev) => [booking, ...prev]);
-    return booking;
-  }, []);
+  useEffect(() => {
+    if (!seedEnabled) return;
+    try {
+      localStorage.setItem(BOOKINGS_KEY, JSON.stringify(bookings));
+    } catch {
+      // Ignore storage failures
+    }
+  }, [bookings, seedEnabled]);
 
-  const recordConfirmedTransaction = useCallback(async ({ checkoutData, event, paymentMethod, paymentDetailLabel, transactionId, processedAt }) => {
-    if (!isSeedDataEnabled()) {
-      const result = await createConfirmedOrderRequest({ checkoutData, event, paymentMethod, paymentDetailLabel, transactionId, processedAt });
-      if (!result.ok) { setError(result.error || 'Unable to complete booking with the backend.'); return result; }
-      if (result.data.booking) {
-        setBookings((prev) => checkoutData.upgradeBookingId
-          ? prev.map((booking) => booking.id === checkoutData.upgradeBookingId ? { ...booking, ...result.data.booking, id: booking.id, reference: booking.reference } : booking)
-          : [result.data.booking, ...prev]);
+  useEffect(() => {
+    try {
+      if (checkoutDraft) {
+        localStorage.setItem(CHECKOUT_KEY, JSON.stringify(checkoutDraft));
+      } else {
+        localStorage.removeItem(CHECKOUT_KEY);
       }
-      if (result.data.transaction) {
-        setTransactions((prev) => [result.data.transaction, ...prev]);
-        setLastTransaction(result.data.transaction);
+    } catch {
+      // Ignore storage failures
+    }
+  }, [checkoutDraft]);
+
+  useEffect(() => {
+    if (!seedEnabled) return;
+    try {
+      localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(transactions));
+    } catch {
+      // Ignore storage failures
+    }
+  }, [transactions, seedEnabled]);
+
+  useEffect(() => {
+    try {
+      if (lastTransaction) {
+        localStorage.setItem(LAST_TXN_KEY, JSON.stringify(lastTransaction));
+      } else {
+        localStorage.removeItem(LAST_TXN_KEY);
+      }
+    } catch {
+      // Ignore storage failures
+    }
+  }, [lastTransaction]);
+
+  const toggleSave = useCallback(
+    async (eventId) => {
+      const res = await toggleSavedEventRequest(eventId, savedIds);
+      if (res.ok) {
+        setSavedIds(res.data);
+      } else {
+        setError(res.error);
+      }
+    },
+    [savedIds]
+  );
+
+  const isSaved = useCallback(
+    (eventId) => savedIds.includes(eventId),
+    [savedIds]
+  );
+
+  const startCheckout = useCallback(
+    ({
+      event,
+      tier,
+      quantity = 1,
+      attendeeName = '',
+      attendeeEmail = '',
+      upgradeBookingId = null,
+    }) => {
+      const selectedTier =
+        tier ??
+        event.ticketTiers?.[0] ?? {
+          id: 'standard',
+          name: 'Standard Pass',
+          price: event.price,
+        };
+      const draft = {
+        eventId: event.id,
+        tierId: selectedTier.id,
+        tierName: selectedTier.name,
+        tierPerk: selectedTier.perk || '',
+        unitPrice: selectedTier.price ?? event.price,
+        quantity: Math.max(1, quantity),
+        attendeeName,
+        attendeeEmail,
+        upgradeBookingId,
+        updatedAt: Date.now(),
+      };
+      setCheckoutDraft(draft);
+      return draft;
+    },
+    []
+  );
+
+  const updateCheckoutDraft = useCallback((patch) => {
+    setCheckoutDraft((prev) =>
+      prev ? { ...prev, ...patch, updatedAt: Date.now() } : prev
+    );
+  }, []);
+
+  const clearCheckoutDraft = useCallback(() => {
+    setCheckoutDraft(null);
+  }, []);
+
+  const recordConfirmedTransaction = useCallback(
+    async ({
+      checkoutData,
+      event,
+      paymentMethod,
+      paymentDetailLabel,
+      transactionId,
+      processedAt,
+    }) => {
+      const res = await createConfirmedOrderRequest({
+        checkoutData,
+        event,
+        paymentMethod,
+        paymentDetailLabel,
+        transactionId,
+        processedAt,
+      });
+
+      if (!res.ok) {
+        return { ok: false, error: res.error || 'Could not confirm booking.' };
+      }
+
+      const { booking, transaction } = res.data;
+      if (booking) {
+        setBookings((prev) => {
+          const base = checkoutData.upgradeBookingId
+            ? prev.filter((b) => b.id !== checkoutData.upgradeBookingId)
+            : prev;
+          return [booking, ...base];
+        });
+      }
+      if (transaction) {
+        setTransactions((prev) => [transaction, ...prev]);
+        setLastTransaction(transaction);
       }
       setCheckoutDraft(null);
-      return result;
-    }
-    const totals = calculateCheckoutTotals(checkoutData.unitPrice, checkoutData.quantity);
-    const previousBooking = checkoutData.upgradeBookingId
-      ? bookings.find((booking) => booking.id === checkoutData.upgradeBookingId)
-      : null;
-    const bookingReference = previousBooking?.reference || `EVT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const booking = {
-      id: previousBooking?.id || `bk-${Date.now()}`, reference: bookingReference, transactionId, eventId: event.id,
-      eventTitle: event.title, eventImage: event.image, eventCategory: event.category,
-      eventDate: event.dateLabel, eventTime: event.timeLabel, venue: `${event.venue}, ${event.city}`,
-      tierName: checkoutData.tierName, unitPrice: totals.unitPrice, quantity: totals.quantity,
-      totalAmount: totals.finalAmount, attendeeName: checkoutData.attendeeName, attendeeEmail: checkoutData.attendeeEmail,
-      status: 'Confirmed (Demo)', bookedAt: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
-    };
-    const transaction = {
-      id: `txn-rec-${Date.now()}`, transactionId, bookingReference, eventId: event.id,
-      eventTitle: event.title, eventImage: event.image, eventCategory: event.category,
-      eventDate: event.dateLabel, eventTime: event.timeLabel, venue: `${event.venue}, ${event.city}`,
-      tierName: checkoutData.tierName, quantity: totals.quantity, unitPrice: totals.unitPrice,
-      ticketSubtotal: totals.ticketSubtotal, convenienceFee: totals.convenienceFee, taxes: totals.taxes,
-      totalAmount: totals.finalAmount, paymentMethod, paymentDetailLabel, transactionDate: processedAt,
-      attendeeName: checkoutData.attendeeName, attendeeEmail: checkoutData.attendeeEmail, status: 'Successful',
-    };
-    setBookings((prev) => previousBooking
-      ? prev.map((item) => item.id === previousBooking.id ? booking : item)
-      : [booking, ...prev]);
-    setTransactions((prev) => [transaction, ...prev]);
-    setLastTransaction(transaction);
-    setCheckoutDraft(null);
-    return { ok: true, data: { booking, transaction } };
-  }, [bookings]);
+
+      return { ok: true, data: { transaction, booking } };
+    },
+    []
+  );
 
   const cancelBooking = useCallback(async (bookingId) => {
-    if (isSeedDataEnabled()) { setBookings((prev) => prev.filter((booking) => booking.id !== bookingId)); return { ok: true }; }
-    const result = await cancelBookingRequest(bookingId);
-    if (result.ok) setBookings((prev) => prev.filter((booking) => booking.id !== bookingId));
-    else setError(result.error || 'Unable to remove booking.');
-    return result;
+    const res = await cancelBookingRequest(bookingId);
+    if (res.ok) {
+      setBookings((prev) => prev.filter((b) => b.id !== bookingId));
+    } else {
+      setError(res.error);
+    }
   }, []);
 
-  const savedEvents = events.filter((event) => savedIds.includes(event.id));
-  return <EventContext.Provider value={{ events, savedIds, savedEvents, bookings, checkoutDraft, transactions, lastTransaction, loading, error, refresh: loadData, toggleSave, isSaved, startCheckout, updateCheckoutDraft, clearCheckoutDraft, createBooking, recordConfirmedTransaction, cancelBooking }}>{children}</EventContext.Provider>;
+  const savedEvents = events.filter((e) => savedIds.includes(e.id));
+
+  return (
+    <EventContext.Provider
+      value={{
+        events,
+        savedIds,
+        savedEvents,
+        bookings,
+        checkoutDraft,
+        transactions,
+        lastTransaction,
+        loading,
+        error,
+        seedEnabled,
+        refresh,
+        toggleSave,
+        isSaved,
+        startCheckout,
+        updateCheckoutDraft,
+        clearCheckoutDraft,
+        recordConfirmedTransaction,
+        cancelBooking,
+      }}
+    >
+      {children}
+    </EventContext.Provider>
+  );
 }
 
 export function useEvents() {
-  const context = useContext(EventContext);
-  if (!context) throw new Error('useEvents must be used inside an EventProvider');
-  return context;
+  const ctx = useContext(EventContext);
+  if (!ctx) {
+    throw new Error('useEvents must be used inside an EventProvider');
+  }
+  return ctx;
 }

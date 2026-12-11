@@ -1,56 +1,104 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { isSeedDataEnabled } from '../config/env.js';
-import { loginRequest, signupRequest, verifySessionRequest, logoutRequest, ensureSeedUsers, readStoredSession } from '../services/authService.js';
+import { isSeedDataEnabled } from '../config/env';
+import { registerUnauthorizedHandler } from '../services/apiClient';
+import {
+  readStoredSession,
+  ensureSeedUsers,
+  loginRequest,
+  signupRequest,
+  verifySessionRequest,
+  logoutRequest,
+} from '../services/authService';
 
+/**
+ * Authentication Context supporting:
+ * - Seed Mode (VITE_ENABLE_SEED_DATA=true): local frontend demo sessions
+ * - Backend Mode (VITE_ENABLE_SEED_DATA=false): token-based backend API auth
+ */
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => readStoredSession());
-  const [loading, setLoading] = useState(!isSeedDataEnabled());
+  const [loading, setLoading] = useState(() => !isSeedDataEnabled());
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   useEffect(() => {
-    const handleUnauthorized = () => {
-      setUser(null);
+    if (isSeedDataEnabled()) {
+      ensureSeedUsers();
       setLoading(false);
-    };
-    window.addEventListener('eventra:unauthorized', handleUnauthorized);
-    return () => window.removeEventListener('eventra:unauthorized', handleUnauthorized);
-  }, []);
+      return;
+    }
 
-  useEffect(() => {
-    let active = true;
-    ensureSeedUsers();
-    if (isSeedDataEnabled()) { setLoading(false); return () => { active = false; }; }
-    verifySessionRequest().then((result) => {
-      if (!active) return;
-      setUser(result.ok ? result.data.user : null);
+    let cancelled = false;
+    verifySessionRequest().then((res) => {
+      if (cancelled) return;
+      if (!res.ok) {
+        setUser(null);
+        setSessionExpired(true);
+      } else if (res.data?.user) {
+        setUser(res.data.user);
+      }
       setLoading(false);
     });
-    return () => { active = false; };
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const login = useCallback(async (credentials) => {
-    const result = await loginRequest(credentials);
-    if (result.ok) setUser(result.data.user);
-    return result.ok ? { ok: true, user: result.data.user } : result;
+  useEffect(() => {
+    registerUnauthorizedHandler(() => {
+      setUser(null);
+      setSessionExpired(true);
+    });
+    return () => registerUnauthorizedHandler(null);
   }, []);
 
-  const signup = useCallback(async (details) => {
-    const result = await signupRequest(details);
-    if (result.ok) setUser(result.data.user);
-    return result.ok ? { ok: true, user: result.data.user } : result;
+  const login = useCallback(async ({ email, password, rememberMe = true }) => {
+    setSessionExpired(false);
+    const res = await loginRequest({ email, password, rememberMe });
+    if (res.ok) {
+      setUser(res.data.user);
+    }
+    return res;
+  }, []);
+
+  const signup = useCallback(async ({ fullName, email, password }) => {
+    setSessionExpired(false);
+    const res = await signupRequest({ fullName, email, password });
+    if (res.ok) {
+      setUser(res.data.user);
+    }
+    return res;
   }, []);
 
   const logout = useCallback(async () => {
+    setSessionExpired(false);
     await logoutRequest();
     setUser(null);
   }, []);
 
-  return <AuthContext.Provider value={{ user, isAuthenticated: Boolean(user), loading, login, signup, logout }}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        isAuthenticated: Boolean(user),
+        loading,
+        sessionExpired,
+        login,
+        signup,
+        logout,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {
-  const context = useContext(AuthContext);
-  if (!context) throw new Error('useAuth must be used inside an AuthProvider');
-  return context;
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error('useAuth must be used inside an AuthProvider');
+  }
+  return ctx;
 }

@@ -94,10 +94,6 @@ export default function PaymentPage() {
 
   const handlePayNow = async (simulateOutcome = 'success') => {
     if (submitGuardRef.current || isProcessing) return;
-    if (!isSeedDataEnabled()) {
-      setPaymentError('Payment provider integration is not configured. Connect a backend payment flow before accepting payments.');
-      return;
-    }
 
     if (selectedMethod === 'upi' && !upiHandle.trim().includes('@')) {
       setPaymentError('Please enter a sample UPI ID (e.g. demo@okdemo).');
@@ -117,16 +113,24 @@ export default function PaymentPage() {
     setIsProcessing(true);
 
     try {
-      const result = await processDemoPayment({
-        method: activeMethodObj.label,
-        simulateOutcome,
-      });
+      let transactionId = null;
+      let processedAt = new Date().toLocaleString('en-IN');
 
-      if (!result.ok) {
-        setPaymentError(result.error);
-        setIsProcessing(false);
-        submitGuardRef.current = false;
-        return;
+      if (isSeedDataEnabled()) {
+        const result = await processDemoPayment({
+          method: activeMethodObj.label,
+          simulateOutcome,
+        });
+
+        if (!result.ok) {
+          setPaymentError(result.error);
+          setIsProcessing(false);
+          submitGuardRef.current = false;
+          return;
+        }
+
+        transactionId = result.transactionId;
+        processedAt = result.processedAt;
       }
 
       const order = await recordConfirmedTransaction({
@@ -134,8 +138,8 @@ export default function PaymentPage() {
         event,
         paymentMethod: activeMethodObj.label,
         paymentDetailLabel: buildPaymentDetailLabel(),
-        transactionId: result.transactionId,
-        processedAt: result.processedAt,
+        transactionId,
+        processedAt,
       });
 
       if (!order?.ok) {

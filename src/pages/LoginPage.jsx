@@ -23,7 +23,7 @@ export default function LoginPage() {
   const initialMode = searchParams.get('mode') === 'signup' ? 'signup' : 'login';
   const [mode, setMode] = useState(initialMode);
 
-  const { login, signup, isAuthenticated } = useAuth();
+  const { login, signup, isAuthenticated, sessionExpired } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTarget = location.state?.from || '/dashboard';
@@ -50,8 +50,12 @@ export default function LoginPage() {
   useEffect(() => {
     setMode(searchParams.get('mode') === 'signup' ? 'signup' : 'login');
     setError('');
-    setNotice('');
-  }, [searchParams]);
+    if (searchParams.get('expired') === '1' || sessionExpired) {
+      setNotice('Your session expired. Please sign in again to continue.');
+    } else {
+      setNotice('');
+    }
+  }, [searchParams, sessionExpired]);
 
   const switchMode = (nextMode) => {
     setMode(nextMode);

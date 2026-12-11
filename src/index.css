@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: #101014;
+    color: #ffffff;
+    font-family: var(--font-sans);
+  }
+
+  body {
+    background-color: #101014;
+    overflow-x: hidden;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+}
+
+.event-card-spotlight {
+  --spotlight-x: 50%;
+  --spotlight-y: 50%;
+  position: relative;
+  isolation: isolate;
+}
+
+.event-card-spotlight-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(
+    460px circle at var(--spotlight-x) var(--spotlight-y),
+    rgba(59, 130, 246, 0.3),
+    rgba(139, 92, 246, 0.26) 24%,
+    rgba(168, 85, 247, 0.12) 42%,
+    transparent 70%
+  );
+  opacity: 0;
+  transition: opacity 220ms ease;
+  mix-blend-mode: screen;
+}
+
+.event-card-spotlight > :not(.event-card-spotlight-glow) {
+  position: relative;
+  z-index: 1;
+}
+
+.event-card-spotlight[data-spotlight-active='true'] .event-card-spotlight-glow,
+.event-card-spotlight:focus-within .event-card-spotlight-glow {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .event-card-spotlight-glow {
+    transition-duration: 0ms;
+  }
+}
